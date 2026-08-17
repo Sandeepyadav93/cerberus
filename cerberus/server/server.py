@@ -10,6 +10,7 @@ from pathlib import Path
 # Start a simple http server to publish the cerberus status file content
 class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
     requests_served = 0
+    status_path = "/tmp/cerberus_status"
 
     def do_GET(self):
         if self.path == "/":
@@ -24,14 +25,13 @@ class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
     def do_status(self):
         self.send_response(200)
         self.end_headers()
-        status_path = "/tmp/cerberus_status"
         # Ensure the file exists before opening
-        if not os.path.exists(status_path):
+        if not os.path.exists(self.status_path):
             logging.error('Cerberus status not set yet')
             return
 
         # Use 'with' to ensure the file is closed automatically
-        with open(status_path, "rb") as f:
+        with open(self.status_path, "rb") as f:
             self.wfile.write(f.read())
         SimpleHTTPRequestHandler.requests_served = SimpleHTTPRequestHandler.requests_served + 1
 
@@ -45,7 +45,7 @@ class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
             dbcli.query(loopback)
             self.send_response(200)
             self.end_headers()
-            with open("./history/cerberus_history.json", "rb") as f:
+            with open("./history/" + dbcli.get_history_file(), "rb") as f:
                 self.wfile.write(f.read())
         except Exception as e:
             self.send_error(404, "Encountered the following error: %s. Please retry" % e)
@@ -71,7 +71,7 @@ class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
             dbcli.custom_query(formdata)
             self.send_response(200)
             self.end_headers()
-            with open("./history/cerberus_analysis.json", "rb") as f:
+            with open("./history/" + dbcli.get_analysis_file(), "rb") as f:
                 self.wfile.write(f.read())
         except Exception as e:
             self.send_error(404, "Encountered the following error: %s. Please retry" % e)
@@ -85,7 +85,8 @@ def create_folder(folder_name):
     except Exception as e:
         logging.error('exception creating folder' + str(e))
 
-def start_server(address):
+def start_server(address, status_path="/tmp/cerberus_status"):
+    SimpleHTTPRequestHandler.status_path = status_path
     server = address[0]
     port = address[1]
     httpd = HTTPServer(address, SimpleHTTPRequestHandler)

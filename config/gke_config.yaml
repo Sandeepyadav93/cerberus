@@ -1,0 +1,80 @@
+cerberus:
+    distribution: kubernetes                             # Distribution can be kubernetes or openshift
+    kubeconfig_path: /tmp/mc_kubeconfig                             # Path to kubeconfig
+    port: 8081                                           # http server port where cerberus status is published
+    watch_nodes: True                                    # Set to True for the cerberus to monitor the cluster nodes
+    watch_cluster_operators: False                       # Not applicable for GKE
+    watch_url_routes:                                    # Route url's you want to monitor, this is a double array with the url and optional authorization parameter
+    watch_master_schedulable:                            # When enabled checks for the schedulable master nodes with given label.
+        enabled: False
+        label: node-role.kubernetes.io/control-plane
+    watch_namespaces:                                    # List of namespaces to be monitored
+        -    clusters-test1-aug17-1
+    watch_namespaces_ignore_pattern: []                  # Ignores pods matching the regex pattern in the namespaces specified under watch_namespaces
+    cerberus_publish_status: True                        # When enabled, cerberus starts a light weight http server and publishes the status
+    inspect_components: False                            # Enable it only when OpenShift client is supported to run
+
+    prometheus_url: http://masked:9090/                                  # Set manually for Kubernetes distributions
+    prometheus_bearer_token:                             # Set manually for Kubernetes distributions
+    prometheus_alerts:
+        # etcd
+        -   expr: avg_over_time(histogram_quantile(0.99, rate(etcd_disk_wal_fsync_duration_seconds_bucket[2m]))[10m:]) > 0.01
+            description: "10 min avg 99th etcd fsync latency higher than 10ms"
+            severity: warning
+        -   expr: rate(etcd_server_leader_changes_seen_total[2m]) > 0
+            description: "etcd leader changes observed"
+            severity: warning
+        -   expr: etcd_server_has_leader{job=~".*etcd.*"} == 0
+            description: "etcd cluster has no leader"
+            severity: critical
+        -   expr: rate(etcd_server_proposals_failed_total{job=~".*etcd.*"}[15m]) > 5
+            description: "etcd cluster has high number of proposal failures"
+            severity: warning
+        # API server
+        -   expr: sum(up{job="kube-apiserver"}) == 0
+            description: "Total API server outage — all instances down"
+            severity: critical
+        -   expr: up{job=~"kube-apiserver|openshift-apiserver"} == 0
+            description: "apiserver instance down"
+            severity: warning             
+        # kube-scheduler
+        -   expr: changes(leader_election_master_status{job="kube-scheduler"}[2m]) > 0
+            description: "kube-scheduler leader election change detected"
+            severity: warning
+        -   expr: sum(leader_election_master_status{job="kube-scheduler"}) == 0
+            description: "No kube-scheduler leader elected"
+            severity: critical
+        -   expr: scheduler_pending_pods{queue="unschedulable"} > 0
+            description: "Pods stuck in unschedulable state"
+            severity: warning
+        # kube-controller-manager
+        -   expr: changes(leader_election_master_status{job="kube-controller-manager"}[2m]) > 0
+            description: "kube-controller-manager leader election change detected"
+            severity: warning
+        -   expr: sum(leader_election_master_status{job="kube-controller-manager"}) == 0
+            description: "No kube-controller-manager leader elected"
+            severity: critical                                 
+    slack_integration: False                             # When enabled, cerberus reports the failed iterations in the slack channel
+    watcher_slack_ID:
+        Monday:
+        Tuesday:
+        Wednesday:
+        Thursday:
+        Friday:
+        Saturday:
+        Sunday:
+    slack_team_alias:
+
+    custom_checks:
+
+tunings:
+    timeout: 60                                          # Number of seconds before requests fail
+    iterations: 5                                        # Iterations to loop before stopping the watch, it will be replaced with infinity when the daemon mode is enabled
+    sleep_time: 10                                       # Sleep duration between each iteration
+    kube_api_request_chunk_size: 250                     # Large requests will be broken into the specified chunk size to reduce the load on API server and improve responsiveness.
+    daemon_mode: True                                    # Iterations are set to infinity which means that the cerberus will monitor the resources forever
+    cores_usage_percentage: 0.5                          # Set the fraction of cores to be used for multiprocessing
+
+database:
+    database_path: /tmp/cerberus_gke.db                  # Path where cerberus database needs to be stored
+    reuse_database: False                                # When enabled, the database is reused to store the failures

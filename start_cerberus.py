@@ -44,22 +44,23 @@ def init_worker():
 
 
 # Publish the cerberus status
-def publish_cerberus_status(status):
-    with open("/tmp/cerberus_status", "w+") as file:
+def publish_cerberus_status(status, status_path="/tmp/cerberus_status"):
+    with open(status_path, "w+") as file:
         file.write(str(status))
 
 
-def print_final_status_json(iterations, cerberus_status, exit_status_code):
+def print_final_status_json(iterations, cerberus_status, exit_status_code, output_prefix="cerberus"):
+    filename = output_prefix + "_final_info.json"
     status_json = {"iterations": iterations, "cluster_health": cerberus_status, "exit_status": exit_status_code}
 
-    with open("final_cerberus_info.json", "w") as file:
+    with open(filename, "w") as file:
         file.write(str(status_json))
 
-    logging.info("Final status information written to final_cerberus_info.json")
+    logging.info("Final status information written to %s" % filename)
 
 
 # Create a json file of operation timings
-def record_time(time_tracker):
+def record_time(time_tracker, output_prefix="cerberus"):
     if time_tracker:
         average = defaultdict(float)
         for check in time_tracker["Iteration 1"]:
@@ -70,7 +71,7 @@ def record_time(time_tracker):
                     iterations += 1
             average[check] /= iterations
         time_tracker["Average"] = average
-    with open("./time_tracker.json", "w+") as file:
+    with open("./" + output_prefix + "_time_tracker.json", "w+") as file:
         json.dump(time_tracker, file, indent=4, separators=(",", ": "))
 
 
@@ -107,12 +108,16 @@ def main(cfg):
         request_chunk_size = config["tunings"].get("kube_api_request_chunk_size", 250)
         daemon_mode = config["tunings"].get("daemon_mode", False)
         cores_usage_percentage = config["tunings"].get("cores_usage_percentage", 0.5)
+        cluster_name = config["cerberus"].get("cluster_name", "")
+        suffix = "_" + cluster_name if cluster_name else ""
         if "database" in config.keys():
-            database_path = config["database"].get("database_path", "/tmp/cerberus.db")
+            database_path = config["database"].get("database_path", "/tmp/cerberus" + suffix + ".db")
             reuse_database = config["database"].get("reuse_database", False)
         else:
-            database_path = "/tmp/cerberus.db"
+            database_path = "/tmp/cerberus" + suffix + ".db"
             reuse_database = False
+        status_path = "/tmp/cerberus_status" + suffix
+        output_prefix = "cerberus" + suffix
         # Initialize custom checks vars
         custom_checks_status = True
         custom_checks_fail_messages = []
@@ -120,7 +125,7 @@ def main(cfg):
         # Initialize clients and set kube api request chunk size
         if not os.path.isfile(kubeconfig_path):
             logging.error("Proper kubeconfig not set, please set proper kubeconfig path")
-            print_final_status_json(-1, "Unknown", 1)
+            print_final_status_json(-1, "Unknown", 1, output_prefix)
             sys.exit(1)
         os.environ["KUBECONFIG"] = str(kubeconfig_path)
         logging.info("Initializing client to talk to the Kubernetes cluster")
@@ -152,7 +157,7 @@ def main(cfg):
             server_address = address[0]
             port = address[1]
             logging.info("Publishing cerberus status at http://%s:%s" % (server_address, port))
-            server.start_server(address)
+            server.start_server(address, status_path)
 
         dbcli.set_db_path(database_path)
         if not os.path.isfile(database_path) or not reuse_database:
@@ -178,7 +183,7 @@ def main(cfg):
                 logging.error(
                     "No master node found for the label %s. Please check master node config." % (master_label)
                 )  # noqa
-                print_final_status_json(-1, "Unknown", 1)
+                print_final_status_json(-1, "Unknown", 1, output_prefix)
                 sys.exit(1)
             else:
                 master_nodes.extend(nodes)
@@ -217,7 +222,7 @@ def main(cfg):
 
         # Need to set start to cerberus_status
         cerberus_status = True
-        publish_cerberus_status(cerberus_status)
+        publish_cerberus_status(cerberus_status, status_path)
         # Loop to run the components status checks starts here
         while int(iteration) < iterations:
 
@@ -424,7 +429,7 @@ def main(cfg):
                     cerberus_status = cerberus_status and custom_checks_status
 
                 if cerberus_publish_status:
-                    publish_cerberus_status(cerberus_status)
+                    publish_cerberus_status(cerberus_status, status_path)
 
                 # Report failures in a slack channel
                 if (
@@ -525,34 +530,34 @@ def main(cfg):
                 pool.terminate()
                 pool.join()
                 logging.info("Terminating cerberus monitoring by user")
-                record_time(time_tracker)
-                print_final_status_json(iteration, cerberus_status, 0)
+                record_time(time_tracker, output_prefix)
+                print_final_status_json(iteration, cerberus_status, 0, output_prefix)
                 sys.exit(0)
 
             except KeyboardInterrupt:
                 pool.terminate()
                 pool.join()
                 logging.info("Terminating cerberus monitoring")
-                record_time(time_tracker)
-                print_final_status_json(iteration, cerberus_status, 1)
+                record_time(time_tracker, output_prefix)
+                print_final_status_json(iteration, cerberus_status, 1, output_prefix)
                 sys.exit(1)
 
             except Exception as e:
                 logging.info("Encountered issues in cluster. Hence, setting the go/no-go " "signal to false")
                 logging.info("Exception: %s\n" % (e))
                 if cerberus_publish_status:
-                    publish_cerberus_status(False)
+                    publish_cerberus_status(False, status_path)
                     cerberus_status = False
 
                 continue
 
         else:
             logging.info("Completed watching for the specified number of iterations: %s" % (iterations))
-            record_time(time_tracker)
+            record_time(time_tracker, output_prefix)
             pool.close()
             pool.join()
             if cerberus_publish_status:
-                print_final_status_json(iterations, cerberus_status, 0)
+                print_final_status_json(iterations, cerberus_status, 0, output_prefix)
                 sys.exit(0)
     else:
         logging.error("Could not find a config at %s, please check" % (cfg))

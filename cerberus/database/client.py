@@ -11,8 +11,17 @@ def get_time(timestamp):
 
 
 def set_db_path(database_path):
-    global db_path
+    global db_path, _file_prefix
     db_path = database_path
+    _file_prefix = os.path.splitext(os.path.basename(database_path))[0]
+
+
+def get_history_file():
+    return _file_prefix + "_history.json"
+
+
+def get_analysis_file():
+    return _file_prefix + "_analysis.json"
 
 
 def create_db():
@@ -55,7 +64,7 @@ def query(loopback):
     ) + " and time <= " + str(finish_time)
     crsr.execute(command)
     fetched_data = crsr.fetchall()
-    create_json(fetched_data, "cerberus_history.json")
+    create_json(fetched_data, get_history_file())
 
 
 def custom_query(filters):
@@ -104,7 +113,7 @@ def custom_query(filters):
     crsr.execute(command)
     fetched_data = crsr.fetchall()
 
-    create_json(fetched_data, "cerberus_analysis.json")
+    create_json(fetched_data, get_analysis_file())
 
 
 def create_json(fetched_data, file_name):

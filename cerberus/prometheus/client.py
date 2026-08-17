@@ -20,9 +20,10 @@ def initialize_prom_client(distribution, prometheus_url, prometheus_bearer_token
             "|| oc sa get-token -n openshift-monitoring prometheus-k8s || "
             "oc sa new-token -n openshift-monitoring prometheus-k8s"
         )
-    if prometheus_url and prometheus_bearer_token:
-        bearer = "Bearer " + prometheus_bearer_token
-        headers = {"Authorization": bearer}
+    if prometheus_url:
+        headers = {}
+        if prometheus_bearer_token:
+            headers = {"Authorization": "Bearer " + prometheus_bearer_token}
         try:
             prom_cli = prometheus_api_client.PrometheusConnect(url=prometheus_url, headers=headers, disable_ssl=True)
         except Exception as e:

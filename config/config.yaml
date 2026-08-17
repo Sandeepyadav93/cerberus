@@ -1,6 +1,7 @@
 cerberus:
     distribution: openshift                              # Distribution can be kubernetes or openshift
     kubeconfig_path: ~/.kube/config                      # Path to kubeconfig
+    #cluster_name:                                       # Optional: set to run multiple instances on the same machine (e.g. cluster1, gke)
     port: 8080                                           # http server port where cerberus status is published
     watch_nodes: True                                    # Set to True for the cerberus to monitor the cluster nodes
     watch_cluster_operators: True                        # Set to True for cerberus to monitor cluster operators
@@ -27,6 +28,50 @@ cerberus:
     prometheus_url:                                      # The prometheus url/route is automatically obtained in case of OpenShift, please set it when the distribution is Kubernetes.
     prometheus_bearer_token:                             # The bearer token is automatically obtained in case of OpenShift, please set it when the distribution is Kubernetes. This is needed to authenticate with prometheus.
                                                          # This enables Cerberus to query prometheus and alert on observing high Kube API Server latencies.
+    prometheus_alerts:                                   # List of Prometheus alerts to monitor. Each entry needs expr (PromQL query), description, and severity.
+        # etcd
+        -   expr: avg_over_time(histogram_quantile(0.99, rate(etcd_disk_wal_fsync_duration_seconds_bucket[2m]))[10m:]) > 0.01
+            description: "10 min avg 99th etcd fsync latency higher than 10ms"
+            severity: warning
+        -   expr: rate(etcd_server_leader_changes_seen_total[2m]) > 0
+            description: "etcd leader changes observed"
+            severity: warning
+        -   expr: etcd_server_has_leader{job=~".*etcd.*"} == 0
+            description: "etcd cluster has no leader"
+            severity: critical
+        -   expr: rate(etcd_server_proposals_failed_total{job=~".*etcd.*"}[15m]) > 5
+            description: "etcd cluster has high number of proposal failures"
+            severity: warning
+        -   expr: up{namespace=~"openshift-etcd"} == 0
+            description: "etcd pod down"
+            severity: warning
+        # API server
+        -   expr: sum(up{job="apiserver"}) == 0
+            description: "Total API server outage — all instances down"
+            severity: critical
+        -   expr: up{apiserver=~"kube-apiserver|openshift-apiserver"} == 0
+            description: "apiserver instance down"
+            severity: warning
+        -   expr: avg_over_time(histogram_quantile(0.99, sum(irate(apiserver_request_duration_seconds_bucket{apiserver="kube-apiserver", verb=~"POST|PUT|DELETE|PATCH", subresource!~"log|exec|portforward|attach|proxy"}[2m])) by (le, resource, verb))[10m:]) > 1
+            description: "10 min avg 99th mutating API call latency higher than 1 second"
+            severity: error
+        # kube-scheduler
+        -   expr: changes(leader_election_master_status{job="scheduler"}[2m]) > 0
+            description: "kube-scheduler leader election change detected"
+            severity: warning
+        -   expr: sum(leader_election_master_status{job="scheduler"}) == 0
+            description: "No kube-scheduler leader elected"
+            severity: critical
+        -   expr: scheduler_pending_pods{queue="unschedulable"} > 0
+            description: "Pods stuck in unschedulable state"
+            severity: warning
+        # kube-controller-manager
+        -   expr: changes(leader_election_master_status{job="kube-controller-manager"}[2m]) > 0
+            description: "kube-controller-manager leader election change detected"
+            severity: warning
+        -   expr: sum(leader_election_master_status{job="kube-controller-manager"}) == 0
+            description: "No kube-controller-manager leader elected"
+            severity: critical
 
     slack_integration: False                             # When enabled, cerberus reports the failed iterations in the slack channel
                                                          # The following env vars needs to be set: SLACK_API_TOKEN ( Bot User OAuth Access Token ) and SLACK_CHANNEL ( channel to send notifications in case of failures )
